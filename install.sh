@@ -8,8 +8,11 @@ PLIST_PATH="$HOME/Library/LaunchAgents/$PLIST_NAME.plist"
 SYNC_DIR="$HOME/.safari-chrome-sync"
 SCRIPT_PATH="$SCRIPT_DIR/sync_bookmarks.py"
 
-# Create sync directory
+# Create sync directory and copy script there (avoids CloudStorage permission issues)
 mkdir -p "$SYNC_DIR"
+cp "$SCRIPT_DIR/sync_bookmarks.py" "$SYNC_DIR/sync_bookmarks.py"
+INSTALLED_SCRIPT="$SYNC_DIR/sync_bookmarks.py"
+echo "Copied sync script to $INSTALLED_SCRIPT"
 
 # Write the LaunchAgent plist
 cat > "$PLIST_PATH" << PLIST
@@ -23,7 +26,7 @@ cat > "$PLIST_PATH" << PLIST
     <key>ProgramArguments</key>
     <array>
         <string>/usr/bin/python3</string>
-        <string>$SCRIPT_PATH</string>
+        <string>$INSTALLED_SCRIPT</string>
     </array>
     <key>RunAtLoad</key>
     <true/>
