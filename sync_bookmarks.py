@@ -205,3 +205,131 @@ def write_chrome_bookmarks(chrome_data, chrome_path):
         json.dump(chrome_data, f, indent=3)
         tmp_path = f.name
     shutil.move(tmp_path, chrome_path)
+
+
+# ---------------------------------------------------------------------------
+# Manifest I/O
+# ---------------------------------------------------------------------------
+
+
+def read_manifest(manifest_path):
+    """Read sync manifest JSON. Returns default if file doesn't exist."""
+    if not os.path.exists(manifest_path):
+        return {"version": 1, "bookmarks": {}}
+    with open(manifest_path) as f:
+        return json.load(f)
+
+
+def write_manifest(manifest, manifest_path):
+    """Write manifest atomically (temp file + rename)."""
+    os.makedirs(os.path.dirname(manifest_path), exist_ok=True)
+    dir_name = os.path.dirname(manifest_path)
+    with tempfile.NamedTemporaryFile(
+        mode="w", dir=dir_name, suffix=".tmp", delete=False
+    ) as f:
+        json.dump(manifest, f, indent=2)
+        tmp_path = f.name
+    shutil.move(tmp_path, manifest_path)
+
+
+# ---------------------------------------------------------------------------
+# Diff / Sync
+# ---------------------------------------------------------------------------
+
+
+def compute_diff(safari_bookmarks, manifest, chrome_url_index):
+    """Compute add/update/delete operations between Safari, manifest, and Chrome.
+
+    Returns {"add": [...], "update": [...], "delete": [...]}.
+    """
+    manifest_bm = manifest.get("bookmarks", {})
+    diff = {"add": [], "update": [], "delete": []}
+
+    for url, safari_info in safari_bookmarks.items():
+        if url not in chrome_url_index and url not in manifest_bm:
+            # New bookmark: in Safari, not in Chrome, not in manifest
+            diff["add"].append({
+                "url": url,
+                "title": safari_info["title"],
+                "folder_path": safari_info["folder_path"],
+            })
+        elif url in manifest_bm:
+            old = manifest_bm[url]
+            if old.get("folder_path") != safari_info["folder_path"]:
+                # Folder move: delete old location, add to new
+                diff["delete"].append({"url": url})
+                diff["add"].append({
+                    "url": url,
+                    "title": safari_info["title"],
+                    "folder_path": safari_info["folder_path"],
+                })
+            elif url in chrome_url_index and chrome_url_index[url].get("name") != safari_info["title"]:
+                # Title update
+                diff["update"].append({
+                    "url": url,
+                    "new_title": safari_info["title"],
+                    "chrome_node": chrome_url_index[url],
+                })
+        elif url in chrome_url_index and url not in manifest_bm:
+            # Already in Chrome (not via us) but title differs
+            if chrome_url_index[url].get("name") != safari_info["title"]:
+                diff["update"].append({
+                    "url": url,
+                    "new_title": safari_info["title"],
+                    "chrome_node": chrome_url_index[url],
+                })
+
+    # Deletions: in manifest but no longer in Safari
+    for url in manifest_bm:
+        if url not in safari_bookmarks:
+            diff["delete"].append({"url": url})
+
+    return diff
+
+
+def apply_sync(chrome_data, safari_bookmarks, manifest):
+    """Apply full sync: compute diff, mutate chrome_data, return new manifest."""
+    chrome_index = build_chrome_url_index(chrome_data)
+    diff = compute_diff(safari_bookmarks, manifest, chrome_index)
+    counter = [get_max_chrome_id(chrome_data) + 1]
+
+    # Deletes first
+    for item in diff["delete"]:
+        remove_bookmark_from_chrome(chrome_data, item["url"])
+        log.info("Deleted: %s", item["url"])
+
+    # Updates (mutate in-place)
+    for item in diff["update"]:
+        item["chrome_node"]["name"] = item["new_title"]
+        log.info("Updated: %s -> %s", item["url"], item["new_title"])
+
+    # Adds last
+    for item in diff["add"]:
+        add_bookmark_to_chrome(
+            chrome_data, item["url"], item["title"], item["folder_path"], counter
+        )
+        log.info("Added: %s (%s)", item["url"], item["title"])
+
+    # Build new manifest from current Safari state
+    new_manifest = {
+        "version": 1,
+        "last_sync": datetime.now(timezone.utc).isoformat(),
+        "bookmarks": {},
+    }
+    for url, info in safari_bookmarks.items():
+        new_manifest["bookmarks"][url] = {
+            "title": info["title"],
+            "folder_path": info["folder_path"],
+        }
+
+    if not diff["add"] and not diff["update"] and not diff["delete"]:
+        log.info("No changes detected")
+    else:
+        log.info(
+            "Sync complete: %d added, %d updated, %d deleted",
+            len(diff["add"]),
+            len(diff["update"]),
+            len(diff["delete"]),
+        )
+
+    return new_manifest
