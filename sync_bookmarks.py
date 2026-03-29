@@ -333,3 +333,43 @@ def apply_sync(chrome_data, safari_bookmarks, manifest):
         )
 
     return new_manifest
+
+
+def main():
+    """Run the Safari-to-Chrome bookmark sync."""
+    log.info("Starting Safari-to-Chrome bookmark sync")
+
+    # Read Safari bookmarks
+    if not os.path.exists(SAFARI_BOOKMARKS):
+        log.error("Safari bookmarks not found: %s", SAFARI_BOOKMARKS)
+        return 1
+
+    safari = parse_safari_bookmarks(SAFARI_BOOKMARKS)
+    log.info("Read %d Safari bookmarks", len(safari))
+
+    # Read Chrome bookmarks
+    chrome_data = read_chrome_bookmarks(CHROME_BOOKMARKS)
+    if chrome_data is None:
+        log.error("Chrome bookmarks not found: %s", CHROME_BOOKMARKS)
+        return 1
+
+    # Read manifest
+    os.makedirs(SYNC_DIR, exist_ok=True)
+    manifest = read_manifest(MANIFEST_PATH)
+
+    # Apply sync
+    new_manifest = apply_sync(chrome_data, safari, manifest)
+
+    # Write Chrome bookmarks
+    write_chrome_bookmarks(chrome_data, CHROME_BOOKMARKS)
+    log.info("Wrote Chrome bookmarks to %s", CHROME_BOOKMARKS)
+
+    # Write manifest
+    write_manifest(new_manifest, MANIFEST_PATH)
+    log.info("Wrote manifest to %s", MANIFEST_PATH)
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
