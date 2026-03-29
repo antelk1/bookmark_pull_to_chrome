@@ -18,6 +18,12 @@ data = {
                     "URIDictionary": {"title": "Example"},
                 },
                 {
+                    "WebBookmarkType": "WebBookmarkTypeLeaf",
+                    "WebBookmarkUUID": "LEAF-5",
+                    "URLString": "https://github.com",
+                    "URIDictionary": {"title": "GitHub"},
+                },
+                {
                     "WebBookmarkType": "WebBookmarkTypeList",
                     "WebBookmarkUUID": "FOLDER-DEV",
                     "Title": "Dev",
